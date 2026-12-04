@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 import updater
 
-APP_VERSION = "1.0.0"                 # GitHub'daki sürüm etiketiyle (v1.0.0) eşleşir; derlemede otomatik yazılır
+APP_VERSION = "1.0.1"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
 UPDATE_REPO = "urnamed32/altyazi-editoru"  # güncellemelerin alınacağı GitHub deposu
 
 PLAY_RES_Y = 288  # libass'ın SRT için varsayılan referans yüksekliği
@@ -1299,14 +1299,27 @@ class MainWindow(QMainWindow):
         self.redo_stack.clear()
         self.set_dirty(True)
 
+    def _sig(self):
+        return [(s["start"], s["end"], s["text"]) for s in sorted(self.subs, key=lambda x: x["start"])]
+
+    def mark_saved(self):
+        self._saved_sig = self._sig()
+        self.set_dirty(False)
+
     def _restore(self, data):
         r = self.table.currentRow()
+        before = {(s["start"], s["end"], s["text"]) for s in self.subs}
         self.subs = data
         self.cur = None
         self._edit_snap = False
-        self.set_dirty(True)
         self.refresh()
-        if 0 <= r < len(self.subs):
+        # kaydedilmiş hale dönüldüyse "kaydedilmemiş" uyarısı kalksın
+        self.set_dirty(self._sig() != getattr(self, "_saved_sig", None))
+        # geri gelen (ör. silinip geri alınan) satırı seç, yoksa önceki konumu koru
+        back = next((s for s in self.subs if (s["start"], s["end"], s["text"]) not in before), None)
+        if back is not None:
+            self.select_sub(back, seek=False)
+        elif 0 <= r < len(self.subs):
             self.select_sub(self.subs[r], seek=False)
 
     def undo(self):
@@ -1772,7 +1785,7 @@ class MainWindow(QMainWindow):
                 "font_size": self.size_spin.value(), "color": self.view.color.name()}
         with open(self.project_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
-        self.set_dirty(False)
+        self.mark_saved()
         self.statusBar().showMessage(f"Proje kaydedildi: {self.project_path}", 4000)
         return True
 
@@ -1799,7 +1812,7 @@ class MainWindow(QMainWindow):
         self.draft = None
         self.cur = None
         self.refresh()
-        self.set_dirty(False)
+        self.mark_saved()
 
     def start_dir(self):
         if self.srt_path and os.path.isdir(os.path.dirname(self.srt_path)):
@@ -1931,7 +1944,7 @@ class MainWindow(QMainWindow):
         self.cur = None
         self.srt_path = p
         self.refresh()
-        self.set_dirty(False)
+        self.mark_saved()
         if self.subs:
             self.select_sub(self.subs[0], seek=False)
         self.statusBar().showMessage(f"{len(subs)} altyazı açıldı: {os.path.basename(p)}", 4000)
@@ -1974,7 +1987,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Kaydedilemedi", f"Dosya yazılamadı:\n{p}\n({e})")
             return False
         self.srt_path = p
-        self.set_dirty(False)
+        self.mark_saved()
         self.statusBar().showMessage(f"SRT kaydedildi: {p}", 4000)
         return True
 
