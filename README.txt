@@ -11,6 +11,11 @@ KULLANIM (programı ilk açan için)
 Hazır bir SRT'yi "SRT aç" ile açabilir ya da pencereye sürükleyebilirsin.
 Kısayollar: Boşluk oynat/durdur · ←/→ 2 sn sar · Ctrl+Z geri al · Delete sil · F11 tam ekran
 
+MAC'E KURULUM (M1/M2/M3/M4)
+Terminal'i aç (Spotlight: Cmd+Boşluk → "Terminal"), şu satırı yapıştırıp Enter'a bas:
+  curl -fsSL https://raw.githubusercontent.com/urnamed32/altyazi-editoru/main/install-mac.sh | sh
+Program Uygulamalar klasörüne kurulur ve açılır. Mac sürümünde sesle otomatik eşleştirme yoktur.
+
 OTOMATİK GÜNCELLEME
 Program açılışta GitHub'da yeni sürüm olup olmadığına bakar; varsa sorar,
 onay verirsen indirip kurar ve yeniden açılır. Elle denetlemek için:

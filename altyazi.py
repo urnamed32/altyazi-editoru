@@ -22,8 +22,11 @@ from PySide6.QtWidgets import (
 
 import updater
 
-APP_VERSION = "1.0.2"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
+APP_VERSION = "1.0.3"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
 UPDATE_REPO = "urnamed32/altyazi-editoru"  # güncellemelerin alınacağı GitHub deposu
+
+# Sesle otomatik eşleştirme (konuşma tanıma) yalnızca Windows sürümünde var
+HAS_ASR = sys.platform == "win32"
 
 PLAY_RES_Y = 288  # libass'ın SRT için varsayılan referans yüksekliği
 
@@ -302,6 +305,13 @@ def find_ffmpeg():
         for root, _dirs, files in os.walk(pkgs):
             if "ffmpeg.exe" in files:
                 return os.path.join(root, "ffmpeg.exe")
+    try:  # programla birlikte gelen FFmpeg (Mac paketinde gömülü)
+        import imageio_ffmpeg
+        p = imageio_ffmpeg.get_ffmpeg_exe()
+        if p and os.path.isfile(p):
+            return p
+    except Exception:
+        pass
     return None
 
 
@@ -537,6 +547,11 @@ QFrame#toast {{ background: #1f2a3f; border: 1px solid #33425e; border-radius: 1
 QFrame#toast QLabel {{ font-size: 11pt; }}
 QFrame#toast QPushButton {{ background: transparent; border: none; color: #60a5fa; font-weight: 600; padding: 4px 8px; }}
 """
+
+
+if sys.platform == "darwin":
+    # Mac'te 1pt ekranda daha küçük görünür; Windows'takiyle aynı boyda olsun
+    STYLE = re.sub(r"(\d+(?:\.\d+)?)pt", lambda m: f"{float(m.group(1)) * 1.3:.1f}pt", STYLE)
 
 
 def make_icon(kind, size=40, color="#ffffff"):
@@ -1043,14 +1058,15 @@ class MainWindow(QMainWindow):
             ("Satırı 0,1 sn geri kaydır", "Alt+Left", lambda: self.nudge(-100)),
             ("Satırı 0,1 sn ileri kaydır", "Alt+Right", lambda: self.nudge(100)),
             None,
-            ("Zamanları sesle otomatik eşleştir…", "Ctrl+M", self.auto_align),
+        ] + ([("Zamanları sesle otomatik eşleştir…", "Ctrl+M", self.auto_align)] if HAS_ASR else []) + [
             ("Hızlı geçen altyazıları düzelt", "Ctrl+H", self.fix_fast),
             None,
             ("Seçiliden sonrasını kaydır…", None, self.shift_from_selected),
             ("Tüm altyazıları kaydır…", None, self.shift_all),
         ])
-        self.video_acts = [acts["Başlangıcı buraya al"], acts["Bitişi buraya al"], acts["Bu satırı oynat"],
-                           acts["Zamanları sesle otomatik eşleştir…"]]
+        self.video_acts = [acts["Başlangıcı buraya al"], acts["Bitişi buraya al"], acts["Bu satırı oynat"]]
+        if HAS_ASR:
+            self.video_acts.append(acts["Zamanları sesle otomatik eşleştir…"])
         self.save_acts = self._menu("Kaydet", [
             ("SRT kaydet", "Ctrl+S", self.save_srt),
             ("SRT'yi farklı kaydet…", "Ctrl+Shift+S", self.save_srt_as),
@@ -1092,6 +1108,7 @@ class MainWindow(QMainWindow):
         cl.addWidget(self.vid_btn)
         cl.addWidget(self.save_btn)
         self._corner = corner
+        self.menuBar().setNativeMenuBar(False)  # Mac'te de menü ve kaydet düğmeleri pencerede kalsın
         self.menuBar().setCornerWidget(corner, Qt.TopRightCorner)
 
     def eventFilter(self, obj, ev):
@@ -1680,6 +1697,8 @@ class MainWindow(QMainWindow):
             self.refresh(self.subs[r])
 
     def auto_align(self):
+        if not HAS_ASR:
+            return
         if not self.has_video() or not self.subs:
             return QMessageBox.information(self, "Eksik", "Önce videoyu aç ve altyazıları (SRT/transkript) yükle.")
         ff = find_ffmpeg()

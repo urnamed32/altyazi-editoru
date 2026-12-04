@@ -1,7 +1,7 @@
 name: Sürüm yayınla
 
 # altyazi.py içindeki APP_VERSION artırılıp push edilince:
-# Windows sürümü derlenir, "vX.Y.Z" adıyla GitHub Release yayınlanır.
+# Windows ve Mac (Apple Silicon) sürümleri derlenir, "vX.Y.Z" adıyla GitHub Release yayınlanır.
 # Programlar açılışta bu Release'i görüp kendini günceller.
 on:
   push:
@@ -43,9 +43,12 @@ jobs:
         include:
           - os: windows-latest
             asset: AltyaziEditoru-windows.zip
-          # Mac için ileride eklenecek:
-          # - os: macos-latest
-          #   asset: AltyaziEditoru-mac-arm64.zip
+            pip: PySide6 pyinstaller faster-whisper certifi
+            extra: --collect-all faster_whisper --collect-binaries ctranslate2 --hidden-import numpy
+          - os: macos-latest          # Apple Silicon (M1/M2/M3/M4); ses tanıma yok
+            asset: AltyaziEditoru-mac-arm64.zip
+            pip: PySide6 pyinstaller certifi imageio-ffmpeg
+            extra: --collect-all imageio_ffmpeg --osx-bundle-identifier com.cem.altyazieditoru
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -53,14 +56,28 @@ jobs:
         with:
           python-version: "3.12"
       - name: Kütüphaneleri kur
-        run: pip install PySide6 pyinstaller faster-whisper certifi
+        run: pip install ${{ matrix.pip }}
       - name: Derle
         shell: bash
+        run: pyinstaller --noconfirm --windowed --name AltyaziEditoru ${{ matrix.extra }} altyazi.py
+      - name: Mac paketini hazırla
+        if: runner.os == 'macOS'
         run: |
-          pyinstaller --noconfirm --windowed --name AltyaziEditoru \
-            --osx-bundle-identifier com.cem.altyazieditoru \
-            --collect-all faster_whisper --collect-binaries ctranslate2 \
-            --hidden-import numpy altyazi.py
+          APP=dist/AltyaziEditoru.app
+          python3 - <<'PY'
+          import plistlib
+          p = "dist/AltyaziEditoru.app/Contents/Info.plist"
+          d = plistlib.load(open(p, "rb"))
+          d["CFBundleDisplayName"] = "Altyazı Editörü"
+          d["CFBundleName"] = "Altyazı Editörü"
+          d["NSHighResolutionCapable"] = True
+          d["LSMinimumSystemVersion"] = "11.0"
+          plistlib.dump(d, open(p, "wb"))
+          PY
+          codesign --force --deep --sign - "$APP"
+          FF=$(find "$APP" -name 'ffmpeg-*' -type f | head -1)
+          echo "Gömülü FFmpeg: $FF"
+          "$FF" -hide_banner -filters | grep -E " subtitles " && echo "Altyazı gömme destekleniyor" || echo "UYARI: FFmpeg altyazı gömme filtresi yok"
       - name: Paketle (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
