@@ -153,17 +153,34 @@ def prepare_install(zip_path, target=None, pid=None):
 
     if sys.platform == "win32":
         exe = os.path.join(target, f"{APP_NAME}.exe")
-        log = os.path.join(work, "guncelleme.log")
+        log = log_path()
         bat = os.path.join(tempfile.gettempdir(), f"altyazi_update_{pid}.bat")
+        # Not: "timeout" konsolsuz çalışmaz; bekleme için ping kullanılıyor.
         script = f"""@echo off
 chcp 65001 >nul
+echo [%date% %time%] Guncelleme basladi, eski surumun kapanmasi bekleniyor (PID {pid}) > "{log}"
+set /a sayac=0
 :bekle
-tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && (timeout /t 1 /nobreak >nul & goto bekle)
-robocopy "{new_root}" "{target}" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS > "{log}"
+tasklist /FI "PID eq {pid}" /NH 2>nul | findstr /B /C:"{APP_NAME}.exe" >nul
+if errorlevel 1 goto kapandi
+set /a sayac+=1
+if %sayac% GEQ 30 (
+  echo [%time%] 30 sn doldu, eski surum zorla kapatiliyor >> "{log}"
+  taskkill /F /PID {pid} >nul 2>&1
+  ping -n 3 127.0.0.1 >nul
+  goto kapandi
+)
+ping -n 2 127.0.0.1 >nul
+goto bekle
+:kapandi
+echo [%time%] Dosyalar kopyalaniyor >> "{log}"
+robocopy "{new_root}" "{target}" /MIR /R:10 /W:1 /NFL /NDL /NJH /NJS >> "{log}" 2>&1
 if %ERRORLEVEL% GEQ 8 (
+  echo [%time%] HATA: dosyalar kopyalanamadi, robocopy kodu %ERRORLEVEL% >> "{log}"
   start "" "{exe}"
   exit /b 1
 )
+echo [%time%] TAMAM: guncelleme kuruldu >> "{log}"
 start "" "{exe}"
 rmdir /s /q "{work}"
 del "%~f0"
@@ -195,11 +212,39 @@ rm -f "$0"
     return ["/bin/sh", sh]
 
 
+def log_path():
+    """Güncelleme günlüğü: program klasörünün dışında (kopyalamadan etkilenmez)."""
+    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    d = os.path.join(base, APP_NAME)
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "guncelleme.log")
+
+
+def last_update_error():
+    """Son güncelleme başarısız olduysa günlüğü döndürür (bir kez gösterilsin diye siler)."""
+    p = log_path()
+    try:
+        text = open(p, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return None
+    if "TAMAM" in text:
+        os.remove(p)
+        return None
+    if "HATA" in text:
+        os.remove(p)
+        return text.strip()
+    return None
+
+
 def launch_detached(cmd):
     """Betiği programdan bağımsız başlatır (program kapanınca da çalışmaya devam eder)."""
     if sys.platform == "win32":
-        flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
-        subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+        # Gizli konsol (alt komutlar da gizli kalır) + yeni süreç grubu; program kapansa da çalışır.
+        flags = 0x00000200 | 0x08000000 | 0x01000000  # NEW_PROCESS_GROUP | NO_WINDOW | BREAKAWAY_FROM_JOB
+        try:
+            subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+        except OSError:  # iş nesnesi ayrılmaya izin vermiyorsa
+            subprocess.Popen(cmd, creationflags=0x00000200 | 0x08000000, close_fds=True)
     else:
         subprocess.Popen(cmd, start_new_session=True, close_fds=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

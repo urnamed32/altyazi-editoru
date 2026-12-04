@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 import updater
 
-APP_VERSION = "1.0.1"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
+APP_VERSION = "1.0.2"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
 UPDATE_REPO = "urnamed32/altyazi-editoru"  # güncellemelerin alınacağı GitHub deposu
 
 PLAY_RES_Y = 288  # libass'ın SRT için varsayılan referans yüksekliği
@@ -992,6 +992,12 @@ class MainWindow(QMainWindow):
         self._force_close = False
         if updater.is_frozen() and "OWNER/" not in UPDATE_REPO:
             QTimer.singleShot(4000, lambda: self.check_updates(silent=True))
+            err = updater.last_update_error()
+            if err:
+                QTimer.singleShot(1500, lambda: QMessageBox.warning(
+                    self, "Güncelleme tamamlanamadı",
+                    "Son güncelleme kurulamadı, eski sürümle devam ediliyor.\n"
+                    "Yardım > Güncellemeleri denetle ile tekrar deneyebilirsin.\n\n" + err[-800:]))
 
     # ================= menü, üst çubuk, kısayollar =================
     def _menu(self, title, items):
@@ -2108,7 +2114,10 @@ class MainWindow(QMainWindow):
                                     "Program kapanıp yeni sürümle yeniden açılacak.")
             updater.launch_detached(cmd)
             self._force_close = True
-            QApplication.quit()
+            self.close()
+            QApplication.processEvents()
+            # Video oynatıcının kapanışı takılabiliyor; güncelleme beklemesin diye süreci hemen bitir.
+            os._exit(0)
 
         def on_fail(msg):
             finish()
