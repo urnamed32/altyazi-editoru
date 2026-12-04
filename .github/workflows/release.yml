@@ -1,0 +1,90 @@
+name: Sürüm yayınla
+
+# altyazi.py içindeki APP_VERSION artırılıp push edilince:
+# Windows sürümü derlenir, "vX.Y.Z" adıyla GitHub Release yayınlanır.
+# Programlar açılışta bu Release'i görüp kendini günceller.
+on:
+  push:
+    branches: [main, master]
+    paths: ["altyazi.py", "updater.py", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  surum:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      yeni: ${{ steps.v.outputs.yeni }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(python3 -c "import re;print(re.search(r'^APP_VERSION = \"(.+?)\"', open('altyazi.py', encoding='utf-8').read(), re.M).group(1))")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$V zaten yayınlanmış, derleme atlanıyor."
+            echo "yeni=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Yeni sürüm: v$V"
+            echo "yeni=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  derle:
+    needs: surum
+    if: needs.surum.outputs.yeni == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: AltyaziEditoru-windows.zip
+          # Mac için ileride eklenecek:
+          # - os: macos-latest
+          #   asset: AltyaziEditoru-mac-arm64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Kütüphaneleri kur
+        run: pip install PySide6 pyinstaller faster-whisper certifi
+      - name: Derle
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --windowed --name AltyaziEditoru \
+            --osx-bundle-identifier com.cem.altyazieditoru \
+            --collect-all faster_whisper --collect-binaries ctranslate2 \
+            --hidden-import numpy altyazi.py
+      - name: Paketle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/AltyaziEditoru -DestinationPath ${{ matrix.asset }}
+      - name: Paketle (Mac)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/AltyaziEditoru.app ${{ matrix.asset }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  yayinla:
+    needs: [surum, derle]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: paketler
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.surum.outputs.version }}
+          name: Altyazı Editörü ${{ needs.surum.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: paketler/*.zip
