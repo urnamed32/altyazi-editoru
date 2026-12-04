@@ -241,10 +241,12 @@ def launch_detached(cmd):
     if sys.platform == "win32":
         # Gizli konsol (alt komutlar da gizli kalır) + yeni süreç grubu; program kapansa da çalışır.
         flags = 0x00000200 | 0x08000000 | 0x01000000  # NEW_PROCESS_GROUP | NO_WINDOW | BREAKAWAY_FROM_JOB
+        # Çalışma klasörü program klasörü OLMASIN; yoksa klasör kilitlenir ve kopyalama/derleme başarısız olur.
+        cwd = tempfile.gettempdir()
         try:
-            subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+            subprocess.Popen(cmd, creationflags=flags, close_fds=True, cwd=cwd)
         except OSError:  # iş nesnesi ayrılmaya izin vermiyorsa
-            subprocess.Popen(cmd, creationflags=0x00000200 | 0x08000000, close_fds=True)
+            subprocess.Popen(cmd, creationflags=0x00000200 | 0x08000000, close_fds=True, cwd=cwd)
     else:
-        subprocess.Popen(cmd, start_new_session=True, close_fds=True,
+        subprocess.Popen(cmd, start_new_session=True, close_fds=True, cwd=tempfile.gettempdir(),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
