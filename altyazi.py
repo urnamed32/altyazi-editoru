@@ -1,4 +1,9 @@
 """Basit Altyazı Editörü - PySide6 + FFmpeg"""
+import os as _os
+import sys as _sys
+if _sys.platform == "darwin":
+    # Mac'te FFmpeg arka ucu bazı sistemlerde ses vermiyor; Apple'ın AVFoundation oynatıcısını kullan
+    _os.environ.setdefault("QT_MEDIA_BACKEND", "darwin")
 import copy
 import json
 import os
@@ -9,7 +14,7 @@ import tempfile
 
 from PySide6.QtCore import Qt, QUrl, QProcess, QSizeF, QRectF, QThread, Signal
 from PySide6.QtGui import QAction, QKeySequence, QColor, QFont, QTextOption
-from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaDevices
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
@@ -22,7 +27,7 @@ from PySide6.QtWidgets import (
 
 import updater
 
-APP_VERSION = "1.0.3"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
+APP_VERSION = "1.0.4"                 # yeni sürüm için artır ve push et; GitHub "v<sürüm>" olarak yayınlar
 UPDATE_REPO = "urnamed32/altyazi-editoru"  # güncellemelerin alınacağı GitHub deposu
 
 # Sesle otomatik eşleştirme (konuşma tanıma) yalnızca Windows sürümünde var
@@ -667,6 +672,10 @@ class MainWindow(QMainWindow):
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
+        if self.audio:
+            self.audio.setVolume(1.0)
+            self._media_devices = QMediaDevices(self)
+            self._media_devices.audioOutputsChanged.connect(self.follow_default_audio)
         self.view = VideoView()
         self.view.setAcceptDrops(False)
         self.player.setVideoOutput(self.view.video)
@@ -1211,8 +1220,11 @@ class MainWindow(QMainWindow):
         if not bad or time.monotonic() < getattr(self, "_ignore_err_until", 0):
             return
         self._ignore_err_until = time.monotonic() + 2.0
+        hint = ""
+        if sys.platform == "darwin" and os.path.splitext(bad)[1].lower() in (".mkv", ".webm", ".avi", ".wmv", ".flv"):
+            hint = "\n\nMac'te bu video türü açılamıyor. Videoyu MP4 olarak indirip tekrar dene."
         QMessageBox.warning(self, "Video açılamadı",
-                            f"Bu video oynatılamadı: {os.path.basename(bad)}" + (f"\n({msg})" if msg else ""))
+                            f"Bu video oynatılamadı: {os.path.basename(bad)}" + (f"\n({msg})" if msg else "") + hint)
         prev = self._prev_video
         self._prev_video = None
         if prev and prev != bad:
@@ -2042,10 +2054,21 @@ class MainWindow(QMainWindow):
         e.accept()
 
     # ================= güncelleme =================
+    def follow_default_audio(self):
+        """Kulaklık/AirPods takılınca ya da çıkınca sesi o anki varsayılan çıkışa yönlendir."""
+        if self.audio:
+            self.audio.setDevice(QMediaDevices.defaultAudioOutput())
+
     def show_about(self):
+        dev = self.audio.device().description() if self.audio else "-"
+        backend = os.environ.get("QT_MEDIA_BACKEND") or "varsayılan"
+        muted = " (sessizde)" if self.audio and self.audio.isMuted() else ""
         QMessageBox.about(self, "Altyazı Editörü hakkında",
                           f"<b>Altyazı Editörü</b><br>Sürüm {APP_VERSION}<br><br>"
-                          "Güncellemeler GitHub üzerinden otomatik denetlenir.")
+                          "Güncellemeler GitHub üzerinden otomatik denetlenir.<br><br>"
+                          f"<span style='color:#9aabc3'>Oynatıcı: {backend}<br>"
+                          f"Ses çıkışı: {dev}{muted}<br>"
+                          f"Ses düzeyi: {int((self.audio.volume() if self.audio else 0) * 100)}%</span>")
 
     def check_updates(self, silent=True):
         if getattr(self, "_upd_worker", None) and self._upd_worker.isRunning():
